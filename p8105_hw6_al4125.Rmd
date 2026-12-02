@@ -1,0 +1,6 @@
+---
+title: "Homework 6"
+author: "Ananya Lahiri"
+date: "2026-12-02"
+output: github_document
+---
