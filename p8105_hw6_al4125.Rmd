@@ -144,3 +144,54 @@ summarize(ci_lower = quantile(beta_ratio, 0.025), ci_upper = quantile(beta_ratio
 ```
 
 The plot of the beta ratio values across the 5,000 bootstrap samples peaks at approximately zero and is both left- and right-tailed. This is because the coefficient for precipitation is close to zero, so when we divide by it, it leads to very large values. This also leads to wide  95% confidence interval of -5,686 to 4,383. Since it includes the null value of zero, this association is not statistically significant.  
+
+# Problem 3
+
+```{r, message = FALSE, warning = FALSE}
+# Import and clean data
+birthweight = read_csv("data/birthweight.csv") |>
+janitor::clean_names() |>
+mutate(babysex = factor(case_match(babysex, 1 ~ "male", 2 ~ "female")),
+frace = factor(case_match(frace, 1 ~ "White", 2 ~ "Black", 3 ~ "Asian", 4 ~ "Puerto Rican", 8 ~ "Other", 9 ~ "Unknown")),
+mrace = factor(case_match(mrace, 1 ~ "White", 2 ~ "Black", 3 ~ "Asian", 4 ~ "Puerto Rican", 8 ~ "Other")),
+malform = factor(case_match(malform, 0 ~ "absent", 1 ~ "present")))
+
+# Check for missing values
+sum(is.na(birthweight))
+
+# Proposed model
+proposed_model = lm(bwt ~ gaweeks + babysex + mrace + smoken + ppbmi + wtgain + mheight + parity, data = birthweight)
+
+birthweight |>
+modelr::add_predictions(proposed_model) |>
+modelr::add_residuals(proposed_model) |>
+ggplot(aes(x = pred, y = resid)) + geom_point(alpha = .5) + labs(
+title = "Residuals v. Predicted values for proposed model", x = "Predicted values", y = "Residuals")
+```
+
+`babysex` (baby's sex), `frace` (father's race), `mrace` (mother's race), and `malform` (presence of malformations) were converted from numeric to factors, and there was no missing data. `pnumlbw` (previous number of low birth weight babies) and `pnumsga` (number of prior small for gestational age babies) were 0 each, so were not included in the analysis. `gaweeks` (gestational age in weeks), `babysex` (baby's sex), `mrace` (mother's race), `smoken` (average number of cigarettes smoked per day during pregnancy), `ppbmi` (mother's pre-pregnancy BMI), `wtgain` (mother's weight gain during pregnancy), `mheight` (mother's height), and `parity` (number of live births prior to this pregnancy) were used to build the model since these are factors that are known to affect a baby's birthweight. The residuals appear to be centered around zero, and there isn't a clear trend. 
+
+```{r}
+# Compare proposed model to two others
+cv_df = modelr::crossv_mc(birthweight, 100) |>
+mutate(train = map(train, as_tibble),
+test = map(test, as_tibble))
+
+cv_df = cv_df |>
+mutate(refit_model = map(train, \(df) lm(bwt ~ gaweeks + babysex + mrace + smoken + ppbmi + wtgain + mheight + parity, data = df)),
+main_effects_model = map(train, \(df) lm(bwt ~ blength + gaweeks, data = df)),
+interaction_model = map(train, \(df) lm(bwt ~ bhead * blength * babysex, data = df))) |>
+mutate(error_proposed = map2_dbl(refit_model, test, \(mod, df) modelr::rmse(model = mod, data = df)),
+error_main = map2_dbl(main_effects_model, test, \(mod, df) modelr::rmse(model = mod, data = df)),
+error_interaction = map2_dbl(interaction_model, test, \(mod, df) modelr::rmse(model = mod, data = df)))
+
+# Plot Root Mean Squared Error (RMSE) for each model
+cv_df |>
+select(starts_with("error")) |>
+pivot_longer(everything(), names_to = "model", values_to = "rmse", names_prefix = "error_") |>
+mutate(model = fct_inorder(model)) |>
+ggplot(aes(x = model, y = rmse)) + geom_violin() + labs(
+title = "Comparing Root Mean Squared Error (RMSE) of three models", x = "Model", y = "RMSE")
+```
+
+As seen in this plot, the interaction of head circumference, length at birth and the baby's sex has the lowest RMSE, so it is the best predictor of birth weight. However, the main effects model, which only uses length at birth and gestational age in weeks, has the middle RMSE value. Lastly, the proposed model has the highest RMSE value since it does not include head circumference or length at birth, which  strongly inform birth weight. 
