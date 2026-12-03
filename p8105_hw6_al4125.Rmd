@@ -124,7 +124,7 @@ rsquared_results |>
 summarize(ci_lower = quantile(r.squared, 0.025), ci_upper = quantile(r.squared, 0.975))
 ```
 
-The plot of the R-squared values across the 5,000 bootstrap samples is approximately bell-shaped and left-tailed, with a peak at approximately 0.915. The 95% confidence interval of 0.895 to 0.928 does not include the null value of 0. Therefore, r-squared is considered statistically significant. 
+The plot of the R-squared values across the 5,000 bootstrap samples is approximately bell-shaped and left-tailed, with a peak at approximately 0.915. The 95% confidence interval of 0.895 to 0.928 does not include the null value of 0. Therefore, r-squared is considered statistically significant. Since the coefficient of precipitation is close to zero, most of the differences in temperature are explained by the minimum temperature of the day.  
 
 ```{r}
 # Get beta ratio for each bootstrap sample
