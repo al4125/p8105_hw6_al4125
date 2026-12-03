@@ -4,3 +4,90 @@ author: "Ananya Lahiri"
 date: "2026-12-02"
 output: github_document
 ---
+```{r setup, include = FALSE}
+library(tidyverse)
+
+set.seed(1)
+```
+
+# Problem 1
+
+```{r, message = FALSE, warning = FALSE}
+# Import and clean data
+homicide_cleaned = read_csv("data/homicide-data.csv") |>
+mutate(city_state = str_c(city, ", ", state),
+resolved = as.numeric(disposition == "Closed by arrest"),
+victim_age = as.numeric(victim_age)) |>
+filter(!(city_state %in% c("Dallas, TX", "Phoenix, AZ", "Kansas City, MO", "Tulsa, AL")),
+victim_race %in% c("White", "Black"))
+
+head(homicide_cleaned)
+
+# Create Baltimore's logistic regression model
+baltimore_model = homicide_cleaned |>
+filter(city_state == "Baltimore, MD") |>
+glm(resolved ~ victim_age + victim_sex + victim_race, data = _, family = binomial())
+
+baltimore_model |>
+broom::tidy() |>
+mutate(OR = exp(estimate)) |>
+filter(term == "victim_sexMale")
+
+# Get Confidence Intervals for Baltimore
+bootstrap_results = homicide_cleaned |>
+filter(city_state == "Baltimore, MD") |>
+modelr::bootstrap(n = 1000) |>
+mutate(models = map(strap, \(df) glm(resolved ~ victim_age + victim_sex + victim_race, data = df, family = binomial())),
+results = map(models, broom::tidy)) |>
+select(-strap, -models) |>
+unnest(results) |>
+filter(term == "victim_sexMale") |>
+mutate(OR = exp(estimate))
+
+bootstrap_results |>
+summarize(ci_lower = quantile(OR, 0.025), ci_upper = quantile(OR, 0.975))
+```
+
+```{r, warning = FALSE}
+# Get Confidence Intervals for each city
+city_CI = homicide_cleaned |>
+nest(data = -city_state) |>
+mutate(strap = map(data, \(df) modelr::bootstrap(df, n = 1000))) |>
+select(-data) |>
+unnest(strap) |>
+mutate(models = map(strap, \(df) glm(resolved ~ victim_age + victim_sex + victim_race, data = df, family = binomial())),
+results = map(models, broom::tidy)) |>
+select(city_state, results) |>
+unnest(results) |>
+filter(term == "victim_sexMale") |>
+mutate(OR = exp(estimate)) |>
+group_by(city_state) |>
+summarize(ci_lower = quantile(OR, 0.025), ci_upper = quantile(OR, 0.975))
+
+# Logistic regression model for each city
+city_results = homicide_cleaned |>
+nest(data = -city_state) |>
+mutate(models = map(data, \(df) glm(resolved ~ victim_age + victim_sex + victim_race, data = df, family = binomial())),
+results = map(models, broom::tidy)) |>
+select(-data, -models) |>
+unnest(results) |>
+filter(term == "victim_sexMale") |>
+mutate(OR = exp(estimate)) |>
+left_join(city_CI, by = "city_state") |>
+select(city_state, OR, ci_lower, ci_upper)
+
+city_results
+```
+
+```{r}
+# Plot the odds ratios and confidence intervals of each city
+city_results |>
+mutate(city_state = fct_reorder(city_state, OR)) |>
+pivot_longer(ci_lower:ci_upper, names_to = "CI_range", values_to = "CI_number") |>
+ggplot(aes(x = city_state)) + geom_point(aes(y = OR)) + geom_line(aes(y = CI_number, group = city_state)) + labs(
+title = "Adjusted odds ratios for solved homicides (male v. female victims)",
+x = "City", y = "Odds ratio (95% CI)") +
+theme(axis.text.x = element_text(angle = 90, hjust = 1))
+```
+
+As seen in the plot, most cities have an odds ratio below 1. This means that homicides with male victims have lower odds of being solved when compared to female victims, after adjusting for race and age. Since most of the confidence intervals include the null value of 1, the significance is not significant in those specific cities. New York had the lowest odds ratio, while Albuquerque had the highest.  
